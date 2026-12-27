@@ -1,0 +1,101 @@
+name: Publish Kubernetes Manifests
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "AWS deployment environment"
+        required: true
+        type: choice
+        options:
+          - dev
+          - prod
+        default: dev
+
+      k8s_manifest_path:
+        description: "Path under the Kubernetes manifests S3 bucket"
+        required: true
+        type: string
+        default: "dev-latest"
+
+      source_path:
+        description: "Directory containing the staged Kubernetes manifests"
+        required: true
+        type: string
+        default: "."
+
+jobs:
+  trigger-platform-cicd:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Kubernetes manifests
+        uses: actions/checkout@v4
+
+      - name: Validate manifest directory
+        env:
+          SOURCE_PATH: ${{ inputs.source_path }}
+        run: |
+          set -euo pipefail
+
+          if [[ -z "$SOURCE_PATH" || "$SOURCE_PATH" == /* || "$SOURCE_PATH" == */ ]]; then
+            echo "::error::source_path must be a relative directory inside this repository."
+            exit 1
+          fi
+
+          IFS='/' read -r -a path_parts <<< "$SOURCE_PATH"
+          for part in "${path_parts[@]}"; do
+            if [[ -z "$part" || "$part" == ".." || "$part" == "." && "$SOURCE_PATH" != "." ]]; then
+              echo "::error::source_path contains an invalid path segment."
+              exit 1
+            fi
+          done
+
+          if ! find "$SOURCE_PATH" -mindepth 2 -type f \
+            \( -name "*.yaml" -o -name "*.yml" \) \
+            ! -path "$SOURCE_PATH/.github/*" \
+            -print -quit | grep -q .; then
+            echo "::error::No staged Kubernetes YAML files found under source_path."
+            exit 1
+          fi
+
+      - name: Trigger platform CI/CD
+        env:
+          CICD_TRIGGER_TOKEN: ${{ secrets.CICD_TRIGGER_TOKEN }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          K8S_MANIFEST_PATH: ${{ inputs.k8s_manifest_path }}
+          SOURCE_PATH: ${{ inputs.source_path }}
+          SOURCE_REF: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          payload="$(jq -cn \
+            --arg environment "$ENVIRONMENT" \
+            --arg k8s_manifest_path "$K8S_MANIFEST_PATH" \
+            --arg source_path "$SOURCE_PATH" \
+            --arg source_ref "$SOURCE_REF" \
+            '{
+              ref: "main",
+              inputs: {
+                environment: $environment,
+                source_repository: "Housing-Intelligence/hi-kubernetes-manifest",
+                source_ref: $source_ref,
+                source_path: $source_path,
+                s3_bucket: "housing-intelligence-k8s-manifests",
+                s3_path: $k8s_manifest_path,
+                delete_stale: true,
+                yaml_only: true
+              }
+            }')"
+
+          curl --fail-with-body --silent --show-error --location \
+            --request POST \
+            --header "Accept: application/vnd.github+json" \
+            --header "Content-Type: application/json" \
+            --header "Authorization: Bearer ${CICD_TRIGGER_TOKEN}" \
+            --header "X-GitHub-Api-Version: 2026-03-10" \
+            --data-binary "$payload" \
+            https://api.github.com/repos/Housing-Intelligence/hi-platform-cicd/actions/workflows/upload-to-s3.yml/dispatches
