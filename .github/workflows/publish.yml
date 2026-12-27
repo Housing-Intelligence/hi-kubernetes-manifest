@@ -22,7 +22,7 @@ on:
         description: "Directory containing the staged Kubernetes manifests"
         required: true
         type: string
-        default: "."
+        default: "./dev-manifest"
 
 jobs:
   trigger-platform-cicd:
