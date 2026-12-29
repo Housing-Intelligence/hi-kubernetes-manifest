@@ -2,13 +2,33 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: application
+  labels:
+    purpose: application
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: monitoring
+  labels:
+    purpose: monitoring
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: external-secrets
+  labels:
+    purpose: platform
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: platform-system
+  labels:
+    purpose: platform
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: data
+  labels:
+    purpose: data
