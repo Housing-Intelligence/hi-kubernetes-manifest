@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data
+  namespace: data
+spec:
+  accessModes:
+    - ReadWriteOnce
+
+  storageClassName: redis-local
+
+  volumeName: redis-local-pv
+
+  resources:
+    requests:
+      storage: 5Gi
